@@ -126,6 +126,15 @@ function isConnectFailure(error: unknown): boolean {
   return ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT", "CERT_HAS_EXPIRED"].includes(code ?? "");
 }
 
+
+function tokenLimitFieldFromEnv(value: string | undefined): "max_tokens" | "max_completion_tokens" {
+  const field = value?.trim() || "max_tokens";
+  if (field !== "max_tokens" && field !== "max_completion_tokens") {
+    throw new Error('LLM_TOKEN_LIMIT_PARAM must be "max_tokens" or "max_completion_tokens"');
+  }
+  return field;
+}
+
 export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): Promise<ChatJsonResult<z.infer<S>>> {
   const spec = MODELS[opts.model];
   if (!spec) throw new Error(`Unknown model ${opts.model}`);
@@ -137,6 +146,10 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
   const temperature = opts.temperature ?? 0.2;
   const maxTokens = Math.max(opts.maxTokens ?? 1500, 512) + (spec.reasoningTokens ?? 0);
   const userText = typeof opts.user === "string" ? opts.user : JSON.stringify(opts.user);
+  // Some OpenAI models reject max_tokens and any temperature other than the default.
+  // Defaults keep the previous request shape for Bailian and other compatible providers.
+  const tokenLimitField = spec.key === "default" ? tokenLimitFieldFromEnv(process.env.LLM_TOKEN_LIMIT_PARAM) : "max_tokens";
+  const omitTemperature = spec.key === "default" && process.env.LLM_OMIT_TEMPERATURE === "true";
   const body: Record<string, unknown> = {
     model: spec.model,
     messages: [
@@ -145,8 +158,8 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
       // Multimodal parts go through as parts; plain objects are sent as JSON text.
       { role: "user", content: typeof opts.user === "string" || Array.isArray(opts.user) ? opts.user : userText },
     ],
-    temperature,
-    max_tokens: maxTokens,
+    ...(omitTemperature ? {} : { temperature }),
+    [tokenLimitField]: maxTokens,
     ...(spec.jsonMode && opts.json !== false ? { response_format: { type: "json_object" } } : {}),
     ...(spec.extra ?? {}),
   };
