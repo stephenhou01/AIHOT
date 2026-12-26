@@ -3,9 +3,15 @@
 // before the paid score / structure / writing steps. Off unless TRIAGE_ENABLED=true. Any failure of
 // the call (error, timeout, budget, unusable answer) lets the article through: triage only ever saves
 // work, it never loses an article because the service misbehaved.
+//
+// TRIAGE_PROVIDER=chat asks a standard OpenAI-compatible chat model instead: TRIAGE_MODEL then names a
+// preset from site/models.ts (its own address and key), which reads the same rubric and answers
+// {"score": 0–10}. The threshold and the fail-open rule are the same.
 import { sha256 } from "../lib/ids.ts";
 import { logError } from "../lib/log-error.ts";
+import { z } from "zod";
 import { decide } from "../providers/decision.ts";
+import { chatJson, MODELS } from "../providers/llm.ts";
 import type { AnalyzeInputArticle } from "./input.ts";
 import { prefilterUser } from "./writing.ts";
 
@@ -33,8 +39,19 @@ const QUESTIONS = {
 };
 export const TRIAGE_PROMPT_VERSION = `triage-${sha256(JSON.stringify(QUESTIONS)).slice(0, 8)}`;
 
+const CHAT_SYSTEM = [
+  QUESTIONS.value.instructions,
+  "评分标准：",
+  ...LEVELS,
+  '只输出 JSON：{"score": <0 到 10 的数字>}',
+].join("\n");
+export const TRIAGE_CHAT_PROMPT_VERSION = `triage-chat-${sha256(CHAT_SYSTEM).slice(0, 8)}`;
+const ChatScore = z.object({ score: z.coerce.number().min(0).max(10) });
+
 export interface TriageSettings {
   enabled: boolean;
+  /** "decision": Bailian's decision API ({base}/systemone). "chat": an OpenAI-compatible chat preset. */
+  provider: "decision" | "chat";
   model: string;
   threshold: number;
   timeoutMs: number;
@@ -46,7 +63,10 @@ export function triageSettings(env: NodeJS.ProcessEnv = process.env): TriageSett
   const threshold = raw ? Number(raw) : 5.5;
   if (!Number.isFinite(threshold) || threshold < 0 || threshold > 10) throw new Error("TRIAGE_THRESHOLD must be a number from 0 to 10, e.g. 5.5");
   const timeoutMs = Number(env.TRIAGE_TIMEOUT_MS?.trim() || 20_000);
-  return { enabled: env.TRIAGE_ENABLED === "true", model: env.TRIAGE_MODEL?.trim() || "decision-model-preview", threshold, timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 20_000 };
+  const provider = env.TRIAGE_PROVIDER?.trim() || "decision";
+  if (provider !== "decision" && provider !== "chat") throw new Error('TRIAGE_PROVIDER must be "decision" or "chat"');
+  const model = env.TRIAGE_MODEL?.trim() || (provider === "chat" ? "" : "decision-model-preview");
+  return { enabled: env.TRIAGE_ENABLED === "true", provider, model, threshold, timeoutMs: Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 20_000 };
 }
 
 export interface TriageRun {
@@ -62,6 +82,21 @@ export interface TriageRun {
   error?: string;
 }
 
+/** The chat path: one JSON answer with the score, on the preset named by TRIAGE_MODEL. */
+async function chatTriage(a: AnalyzeInputArticle, s: TriageSettings, attemptTag?: string): Promise<TriageRun> {
+  const spec = MODELS[s.model];
+  if (!s.model || !spec || spec.key === "default") throw new Error(`TRIAGE_PROVIDER=chat needs TRIAGE_MODEL to name a preset from site/models.ts (got ${s.model || "nothing"})`);
+  const res = await chatJson({
+    model: spec.key, purpose: TRIAGE_PURPOSE, subject: `article:${a.id}@${a.revision}`, promptVersion: TRIAGE_CHAT_PROMPT_VERSION,
+    system: CHAT_SYSTEM, user: prefilterUser(a), schema: ChatScore, temperature: 0, maxTokens: 64, attemptTag, timeoutMs: s.timeoutMs,
+  });
+  const score = res.data.score;
+  return {
+    model: spec.key, threshold: s.threshold, score: Math.round(score * 100) / 100, confidence: null,
+    dropped: score < s.threshold, receiptId: res.receiptId, reused: res.reused,
+  };
+}
+
 export const triageReason = (score: number) => `low value (triage ${score.toFixed(2)})`;
 
 /**
@@ -75,6 +110,7 @@ export async function runTriage(
   const s = triageSettings();
   if (!s.enabled) return null;
   try {
+    if (s.provider === "chat") return await chatTriage(a, s, opts.attemptTag);
     const res = await decide({
       model: s.model, purpose: TRIAGE_PURPOSE, subject: `article:${a.id}@${a.revision}`, promptVersion: TRIAGE_PROMPT_VERSION,
       state: prefilterUser(a), questions: QUESTIONS, attemptTag: opts.attemptTag, timeoutMs: s.timeoutMs,

@@ -54,6 +54,12 @@ export const PRESETS: Record<string, ModelPreset> = {
     service: "dashscope", model: "qwen3-vl-flash", baseUrlEnv: "DASHSCOPE_BASE_URL", apiKeyEnv: "DASHSCOPE_API_KEY",
     extra: { enable_thinking: false }, jsonMode: false, vision: true,
   },
+  // 阿里云百炼 Token Plan（OpenAI 兼容）。单独的服务名 token-plan，用自己的熔断额度，和默认模型（llm）分开计。
+  // deepseek-v4.1-flash 默认会先推理，短小的结构化任务关掉推理。
+  "deepseek-v4.1-flash": {
+    service: "token-plan", model: "deepseek-v4.1-flash", baseUrlEnv: "TOKEN_PLAN_BASE_URL", apiKeyEnv: "TOKEN_PLAN_API_KEY",
+    extra: { enable_thinking: false }, jsonMode: true,
+  },
 };
 
 /**

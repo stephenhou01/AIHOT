@@ -5,6 +5,7 @@
 import type { z } from "zod";
 import { PRESETS } from "@aihot/site/models";
 import { config, credential } from "../config.ts";
+import { sql } from "../db.ts";
 import { sha256 } from "../lib/ids.ts";
 import { assertAccepted, paidRequest, ProviderRejectedError, rejectReceivedResponse } from "./receipts.ts";
 
@@ -50,6 +51,25 @@ export const MODELS: Record<string, ModelSpec> = {
   // The pack's named presets, each with its own address and key.
   ...Object.fromEntries(Object.entries(PRESETS).map(([key, preset]) => [key, { key, ...preset }])),
 };
+
+/**
+ * A preset's service has no budget row from the migrations unless it is one of the built-in providers.
+ * The Token Plan is kept deliberately slow, to keep the request frequency down, and separate
+ * from the default model's `llm` budget. Added on first use; the admin's settings page can change it.
+ */
+export const TOKEN_PLAN_SERVICE = "token-plan";
+/** The preset's address and key (site/models.ts names them); listed here so the environment template check sees them read. */
+export const TOKEN_PLAN_ENV = ["TOKEN_PLAN_BASE_URL", "TOKEN_PLAN_API_KEY"] as const;
+export const TOKEN_PLAN_BUDGET = { perMinute: 30, perHour: 600, perDay: 1500 };
+let tokenPlanBudgetSeeded = false;
+async function seedTokenPlanBudget(service: string): Promise<void> {
+  if (service !== TOKEN_PLAN_SERVICE || tokenPlanBudgetSeeded) return;
+  await sql`
+    INSERT INTO budgets (service, per_minute, per_hour, per_day, note)
+    VALUES (${TOKEN_PLAN_SERVICE}, ${TOKEN_PLAN_BUDGET.perMinute}, ${TOKEN_PLAN_BUDGET.perHour}, ${TOKEN_PLAN_BUDGET.perDay}, '模型调用熔断（阿里云百炼 Token Plan，限速以防封号）')
+    ON CONFLICT (service) DO NOTHING`;
+  tokenPlanBudgetSeeded = true;
+}
 
 export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
 
@@ -164,6 +184,7 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
     ...(spec.extra ?? {}),
   };
 
+  await seedTokenPlanBudget(spec.service);
   const receipt = await paidRequest(
     {
       service: spec.service,
