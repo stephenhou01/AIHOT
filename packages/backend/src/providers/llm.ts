@@ -199,9 +199,19 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
       const started = Date.now();
       let res: Response;
       try {
+        const headers: Record<string, string> = {
+          "content-type": "application/json",
+          authorization: `Bearer ${apiKey}`,
+        };
+        // Optional Vercel Deployment Protection bypass for a self-hosted OpenAI relay on the
+        // default model only. Presets (Token Plan / Bailian) must not receive this header.
+        if (spec.key === "default") {
+          const bypass = process.env.LLM_PROTECTION_BYPASS?.trim();
+          if (bypass) headers["x-vercel-protection-bypass"] = bypass;
+        }
         res = await fetch(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
           method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+          headers,
           body: JSON.stringify(body),
           signal: AbortSignal.timeout(opts.timeoutMs ?? 120_000),
         });
