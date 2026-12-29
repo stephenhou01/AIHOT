@@ -141,6 +141,60 @@ function Coverage({ c }: { c: ReportCitation }) {
   );
 }
 
+
+/**
+ * Under a daily entry: background the site already has about its event, and community discussion
+ * (discussion posts grouped with the event, and Hacker News comments looked up earlier).
+ */
+function EntryContext({ c }: { c: ReportCitation }) {
+  const d = c.discussion;
+  if (!c.background && !d) return null;
+  return (
+    <div className="mt-3 space-y-2 border-l-2 border-line pl-3 text-[13px] leading-[1.7] text-ink-3">
+      {c.background && (
+        <p className="[overflow-wrap:anywhere]">
+          <span className="mr-1.5 font-medium text-ink-2">背景</span>
+          {c.background.kind === "earlier" && c.background.issue && <span className="text-ink-4">{monthDay(c.background.issue)} 日报：</span>}
+          {c.background.text}
+        </p>
+      )}
+      {d && (
+        <div>
+          <span className="mr-1.5 font-medium text-ink-2">社区讨论</span>
+          {!!d.participants && <span className="text-ink-4">{d.participants} 个讨论参与方</span>}
+          {!!d.posts?.length && (
+            <ul className="mt-1 space-y-0.5">
+              {d.posts.map((post) => (
+                <li key={post.url} className="[overflow-wrap:anywhere]">
+                  <a href={post.url} target="_blank" rel="noopener noreferrer" className="text-ink-2 transition-colors hover:text-accent">{post.title}</a>
+                  <span className="ml-2 text-[12px] text-ink-4">{post.sourceName}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {d.hackerNews && (
+            <div className="mt-1">
+              <a href={d.hackerNews.url} target="_blank" rel="noopener noreferrer" className="text-ink-2 transition-colors hover:text-accent">
+                Hacker News：{d.hackerNews.title}
+              </a>
+              <span className="ml-2 text-[12px] text-ink-4">{d.hackerNews.points} 分 · {d.hackerNews.commentCount} 条评论</span>
+              {d.hackerNews.comments.length > 0 && (
+                <ul className="mt-1 space-y-1">
+                  {d.hackerNews.comments.map((m, i) => (
+                    <li key={i} className="[overflow-wrap:anywhere]">
+                      <span className="text-ink-4">{m.author}：</span>{m.text}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** One story: source, headline, at most four lines of summary, and the original at the foot. */
 function Story({ c, dated, className = "" }: { c: ReportCitation; dated: boolean; className?: string }) {
   return (
@@ -163,6 +217,7 @@ function Story({ c, dated, className = "" }: { c: ReportCitation; dated: boolean
           </h3>
           {c.summary && <p className="mt-2 line-clamp-4 text-[15px] leading-[1.85] text-ink-2 [overflow-wrap:anywhere] @[560px]:text-justify">{c.summary}</p>}
           {!!c.related?.length && <Related items={c.related} className="mt-3" />}
+          <EntryContext c={c} />
           <div className="mt-auto pt-3">
             <Original c={c} />
           </div>
@@ -313,6 +368,7 @@ function FrontPage({ report, pages, leadStory, count }: { report: ReportDetail; 
           </div>
         )}
         {!!leadStory?.related?.length && <Related items={leadStory.related} className="order-5 mt-5 border-t border-line pt-4" />}
+        {leadStory && (leadStory.background || leadStory.discussion) && <div className="order-6"><EntryContext c={leadStory} /></div>}
       </div>
 
       <aside className="min-w-0 border-t border-line py-7 @[880px]:border-t-0 @[880px]:py-10 @[880px]:pl-8">

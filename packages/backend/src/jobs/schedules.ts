@@ -10,6 +10,7 @@ import { refreshSourceIcons } from "../sources/icons.ts";
 import { computeHotRanking, snapshotHeat } from "../events/hot.ts";
 import { linkRelatedStories } from "../events/consolidate.ts";
 import { composeDueReports } from "../reports/compose.ts";
+import { discussionLookupEnabled, refreshDailyDiscussions } from "../reports/context.ts";
 import { dailyRetention } from "../operations/retention.ts";
 import { submitIndexNow } from "../operations/indexnow.ts";
 import { checkAlerts, sendDigest } from "../operations/alerts.ts";
@@ -35,6 +36,8 @@ function engineSchedules(): Scheduled[] {
     // Every issue that is due and not written yet, each from its edition time (site/site.ts EDITION_TIMES)
     // at the next half hour; a missed or failed one at the next run.
     { name: "reports.compose", cron: "0,30 * * * *", missed: "once", run: () => composeDueReports() },
+    // Hacker News discussions of the latest dailies' entries (public API, no key); off unless DISCUSSION_LOOKUP_ENABLED=true.
+    { name: "reports.discussions", cron: "20 * * * *", run: () => refreshDailyDiscussions(), when: discussionLookupEnabled },
     // The deletions the privacy notice promises, once their retention periods are over.
     { name: "ops.retention", cron: "30 3 * * *", missed: "once", run: () => dailyRetention() },
     // IndexNow for added, changed and removed discovery URLs (off unless INDEXNOW_SUBMIT_ENABLED).

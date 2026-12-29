@@ -208,6 +208,42 @@ http.createServer((req, res) => {
 
 需要在后端 `.env` 配置 `DAJIALA_KEY`，`ghid` 换成公众号原始 ID。配置字段用上面的 `ghid` / `nickname`，不要写成 `biz` / `name`。当前 `mp_account` 不支持“预览抓取”；`external` 也不支持主动试抓，按下方推送接口接入。
 
+## GitHub 热门与 Reddit
+
+这两个来源不用新的信源类型，也不需要密钥。部署代码后不会自动开始采集：要在后台“信源”里新建，先“预览抓取”再创建。
+
+### GitHub 热门（GitHub Trending）
+
+新建 `web_list` 信源，采集配置：
+
+```json
+{ "url": "https://github.com/trending?since=daily", "adapter": "github_trending", "allowUrlPrefixes": ["https://github.com/"] }
+```
+
+- 每一行仓库成为一条资料，标题是 `owner/repo`，摘要是仓库描述、语言和本期新增星标（如 `1,492 stars today`）。
+- 热门榜没有发布时间，按第一次在榜上看到它的时间记为发布时间，所以它算当天的消息，不会因为没有日期而不公开。同一个仓库以后再次上榜，仍是同一条资料，不会重复进来。
+- 新信源第一次导入按存量归档，不进“今天”；之后的抓取才收新上榜的仓库。
+- `since=weekly` 或按语言的榜单地址也可以用，例如 `https://github.com/trending/python?since=daily`。
+
+### Reddit
+
+Reddit 的列表有 RSS，新建 `rss` 信源：
+
+```json
+{ "feedUrl": "https://www.reddit.com/r/MachineLearning/top/.rss?t=day" }
+```
+
+只作社区讨论、不单独展示时，把参与方式设为 `hot_signal`：它的帖子会作为讨论证据归到对应事件，并出现在日报条目的“社区讨论”里。Reddit 可能拒绝服务器的访问；抓取失败会在后台显示原因。
+
+## 日报条目的背景和社区讨论
+
+日报页面在条目下显示已经有的内容，读者打开页面不会触发外部请求或模型调用：
+
+- **背景**：事件综述；没有可用综述时，同一事件的其他报道标题；再没有时，之前日报报道这件事时的标题。
+- **社区讨论**：归到这个事件的讨论帖（`hot_signal` 信源），以及 Hacker News 上提交了同一网址的帖子和它的前几条评论。
+
+Hacker News 讨论由定时任务 `reports.discussions` 每小时查一次最近 3 期日报的条目，用公开的 Algolia 接口，不需要密钥，结果存在 `settings` 表（键 `discussion.hn.<条目 id>`）。默认关闭，设置 `DISCUSSION_LOOKUP_ENABLED=true` 后才会查询。
+
 ## 分级、参与方式与全文
 
 - **分级** `tier`：`T1` 官方一手（官网、官方博客、机构）、`T1_5` 官方账号与准官方创作者、`T2` 媒体与个人、`EXCLUDE_MP` 不参与精选。入选门槛按分级不同（`industry/selection.ts`）。
