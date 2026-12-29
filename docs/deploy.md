@@ -328,6 +328,33 @@ done
 curl -s -H "Authorization: Bearer $CRON_SECRET" https://<域名>/api/pipeline/status | jq .
 ```
 
+也可以在能直连数据库的机器上本地跑同一套批处理（不经过 Vercel 函数），避免函数时长上限，并让抓取走那台机器的网络：
+
+```bash
+# 环境变量与生产一致（含 DATABASE_URL、COLLECT_ENABLED、MODEL_CALLS_ENABLED 和模型配置）。
+# 若本机把公网域名解析到 198.18.x.x 等被当成内网的地址，设 ALLOW_PRIVATE_NETWORK_FETCH=true，且不要设 NODE_ENV=production。
+node --env-file=.env scripts/run-pipeline-batch.ts --until-done --cap-min=90
+node --env-file=.env scripts/run-pipeline-batch.ts --status
+```
+
+同一个数据库上不要同时用 Vercel 的 `/api/pipeline/batch` 和本地脚本驱动分析；切到本地后，把 Vercel 上的 `COLLECT_ENABLED` / `MODEL_CALLS_ENABLED` 关掉，网站仍可读库。
+
+若这台机器所在地区无法直连 `api.openai.com`（返回 `unsupported_country_region_territory`），不要给本机装第三方 VPN。把本地默认模型指到本站在可访问地区（例如 Vercel `iad1`）上的窄中继：
+
+```bash
+# 本地 pipeline-local.env（主分析）：Bearer 用 CRON_SECRET，不要把 OpenAI 密钥放到本机。
+LLM_BASE_URL=https://<域名>/api/openai-relay/v1
+LLM_API_KEY=<与生产相同的 CRON_SECRET>
+LLM_MODEL=gpt-6-luna
+LLM_TOKEN_LIMIT_PARAM=max_completion_tokens
+LLM_OMIT_TEMPERATURE=true
+LLM_REASONING_TOKENS=2000
+# 站点开了 Vercel Deployment Protection 时再加：
+LLM_PROTECTION_BYPASS=<VERCEL_AUTOMATION_BYPASS_SECRET>
+```
+
+中继只转发 `POST /chat/completions`，用部署环境里的 `LLM_API_KEY`（OpenAI）调用 `api.openai.com`，调用方密钥不会被当成 OpenAI 密钥。预筛 / 初筛继续走百炼 Token Plan（`TOKEN_PLAN_*` / `PREFILTER_MODEL` / `TRIAGE_*`），不要给它们配 `LLM_PROTECTION_BYPASS`。
+
 ## 价值初筛（triage）
 
 `TRIAGE_ENABLED=true` 时，预筛判 PASS 的稿件先交给百炼的决策模型（`decision-model-preview`，接口 `{LLM_BASE_URL}/systemone`）打一个 0–10 的价值分；低于 `TRIAGE_THRESHOLD`（默认 5.5）的稿件不再评分、抽结构、写中文标题摘要，像 BLOCK 一样停下，后台文章页显示 `low value (triage x.xx)`。每篇稿件的分数记在分析结果 `output.triage` 里（分数、门槛、是否丢弃），`/api/pipeline/status` 的 `last24h.triaged` / `droppedByTriage` 给出当天的数量。
