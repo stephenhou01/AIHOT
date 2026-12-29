@@ -287,6 +287,21 @@ export interface ReportCitation {
   related?: ReportCitation[];
   /** A daily entry whose event an earlier daily covered: that issue's date. */
   followUp?: string;
+  /** A daily entry: background already known about its event (the event digest, or the earlier daily's headline). */
+  background?: { text: string; kind: "story" | "reports" | "earlier"; issue?: string };
+  /** A daily entry: community discussion of its event already collected (discussion posts, Hacker News comments). */
+  discussion?: {
+    participants?: number;
+    posts?: Array<{ sourceName: string; title: string; url: string }>;
+    hackerNews?: {
+      id: number;
+      title: string;
+      url: string;
+      points: number;
+      commentCount: number;
+      comments: Array<{ author: string; text: string }>;
+    };
+  };
 }
 
 export interface ReportDetail {

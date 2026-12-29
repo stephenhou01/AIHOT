@@ -7,6 +7,7 @@ import { cached, type Cached } from "../lib/cache.ts";
 import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { isoWeekRange, monthRange } from "@aihot/contracts/time";
 import { dailyUrl, itemUrl, periodUrl, siteUrl } from "./links.ts";
+import { dailyContext } from "../reports/context.ts";
 import { publicSourceName } from "./rules.ts";
 import { listedCondition } from "./scope.ts";
 
@@ -341,6 +342,15 @@ export async function loadReport(kind: ReportKind, key: string): Promise<ReportD
   const sections: ReportDetail["sections"] = kind === "daily"
     ? (c.sections ?? []).map((s: any) => ({ label: String(s.label), summary: null, items: (s.items ?? []).map(cite) }))
     : (c.themes ?? []).map((t: any) => ({ label: String(t.heading), summary: sectionSummary(t, avail), items: (t.storyRefs ?? []).map(cite) }));
+  if (kind === "daily") {
+    const raw = ((c.sections ?? []) as Array<Record<string, any>>).flatMap((s) => (s.items ?? []) as Array<{ itemId: string | null; storyPublicId?: string | null; followUp?: string | null; summary?: string | null }>);
+    const context = await dailyContext(raw, c.windowStart ? new Date(c.windowStart) : null);
+    for (const item of sections.flatMap((s) => s.items)) {
+      const extra = item.available && item.itemId ? context.get(item.itemId) : undefined;
+      if (extra?.background) item.background = extra.background;
+      if (extra?.discussion) item.discussion = extra.discussion;
+    }
+  }
   const all = sections.flatMap((s) => s.items);
   const highlightIds: string[] = c.highlights ?? [];
   const highlights = highlightIds.length

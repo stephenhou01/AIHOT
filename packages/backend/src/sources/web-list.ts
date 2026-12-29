@@ -150,6 +150,33 @@ export function fromMarkdown(md: string, base: string, source: SourceRow): Candi
   return out;
 }
 
+/**
+ * GitHub Trending (config.adapter "github_trending"). The chart has no publication time: a repository is
+ * dated by when it is first seen on the chart, so it is news of that day instead of an undated backfill.
+ * The description and the stars gained in the period become the excerpt.
+ */
+export function fromGithubTrending(html: string, base: string, source: SourceRow, seenAt = new Date()): Candidate[] {
+  const $ = cheerio.load(html);
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  for (const node of $("article.Box-row").toArray()) {
+    const el = $(node);
+    const link = el.find("h2 a[href]").first();
+    const href = link.attr("href") ?? "";
+    const m = /^\/([\w.-]+)\/([\w.-]+)\/?$/.exec(href);
+    if (!m) continue;
+    const url = absolute(`/${m[1]}/${m[2]}`, base);
+    if (!url || seen.has(url) || !allowed(url, source)) continue;
+    const description = collapseWhitespace(el.find("p").first().text());
+    const stars = collapseWhitespace(el.find("span").filter((_, s) => /stars (today|this week|this month)$/.test($(s).text().trim())).first().text());
+    const language = collapseWhitespace(el.find('[itemprop="programmingLanguage"]').first().text());
+    const excerpt = [description, [language, stars].filter(Boolean).join(" · ")].filter(Boolean).join(" · ") || null;
+    seen.add(url);
+    out.push({ url, title: `${m[1]}/${m[2]}`, excerpt, publishedAt: seenAt });
+  }
+  return out;
+}
+
 export function fromHtml(html: string, base: string, source: SourceRow): Candidate[] {
   const c = source.config;
   const $ = cheerio.load(html);
@@ -341,6 +368,7 @@ export async function fetchWebList(source: SourceRow): Promise<Candidate[]> {
   const mode = source.config.adapter === "mimo_home" ? "mimo_home" : source.config.parseMode ?? (viaJina ? "markdown" : "html");
   let out: Candidate[];
   if (mode === "mimo_home") out = await fromMimoHome(text, base, source);
+  else if (mode === "github_trending") out = fromGithubTrending(text, base, source);
   else if (mode === "markdown") out = fromMarkdown(text, base, source);
   else if (mode === "docusaurus_changelog") out = fromDocusaurusChangelog(text, base, source);
   else if (mode === "intercom_changelog") out = fromIntercomChangelog(text, base, source);
