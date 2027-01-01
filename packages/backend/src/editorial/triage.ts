@@ -5,7 +5,7 @@
 // work, it never loses an article because the service misbehaved.
 //
 // TRIAGE_PROVIDER=chat asks a standard OpenAI-compatible chat model instead: TRIAGE_MODEL then names a
-// preset from site/models.ts (its own address and key), which reads the same rubric and answers
+// preset from site/models.ts (its own address and key), or default for the deployment's own model, which reads the same rubric and answers
 // {"score": 0–10}. The threshold and the fail-open rule are the same.
 import { sha256 } from "../lib/ids.ts";
 import { logError } from "../lib/log-error.ts";
@@ -85,7 +85,9 @@ export interface TriageRun {
 /** The chat path: one JSON answer with the score, on the preset named by TRIAGE_MODEL. */
 async function chatTriage(a: AnalyzeInputArticle, s: TriageSettings, attemptTag?: string): Promise<TriageRun> {
   const spec = MODELS[s.model];
-  if (!s.model || !spec || spec.key === "default") throw new Error(`TRIAGE_PROVIDER=chat needs TRIAGE_MODEL to name a preset from site/models.ts (got ${s.model || "nothing"})`);
+  // `default` is allowed too: it is the deployment's own model (LLM_BASE_URL / LLM_MODEL), and only that
+  // key gets the default request shape (max_completion_tokens, omitted temperature, relay bypass header).
+  if (!s.model || !spec) throw new Error(`TRIAGE_PROVIDER=chat needs TRIAGE_MODEL to name default or a preset from site/models.ts (got ${s.model || "nothing"})`);
   const res = await chatJson({
     model: spec.key, purpose: TRIAGE_PURPOSE, subject: `article:${a.id}@${a.revision}`, promptVersion: TRIAGE_CHAT_PROMPT_VERSION,
     system: CHAT_SYSTEM, user: prefilterUser(a), schema: ChatScore, temperature: 0, maxTokens: 64, attemptTag, timeoutMs: s.timeoutMs,
